@@ -1,0 +1,84 @@
+name: Build Sawab
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-2022
+    env:
+      APP_VERSION: 1.0.${{ github.run_number }}.0
+      IDENTITY_NAME: ${{ vars.STORE_IDENTITY_NAME || 'Sawab.Dev' }}
+      PUBLISHER: ${{ vars.STORE_PUBLISHER || 'CN=SawabDev' }}
+      PUBLISHER_DISPLAY_NAME: ${{ vars.STORE_PUBLISHER_DISPLAY_NAME || 'Sawab Swap' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Test conversion logic
+        run: dotnet run --project tests/Sawab.Tests -c Release
+
+      - name: Build Sawab.exe
+        run: dotnet build src/Sawab/Sawab.csproj -c Release -o out/app -p:Version=${{ env.APP_VERSION }}
+
+      - name: End-to-end test (Notepad + hotkey)
+        id: e2e
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/e2e/run-e2e.ps1 -Exe "$PWD\out\app\Sawab.exe" -OutDir test-results
+
+      - name: Publish test screenshots (branch test-results)
+        if: always()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path test-results)) { exit 0 }
+          Set-Location test-results
+          git init -q -b test-results
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Windows E2E results, run $env:GITHUB_RUN_NUMBER"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" test-results
+
+      - name: Package MSIX (for the Microsoft Store)
+        shell: pwsh
+        run: |
+          $pkg = "out/pkg"
+          New-Item -ItemType Directory -Force $pkg | Out-Null
+          Copy-Item out/app/Sawab.exe $pkg
+          if (Test-Path out/app/Sawab.exe.config) { Copy-Item out/app/Sawab.exe.config $pkg }
+          Copy-Item packaging/Assets "$pkg/Assets" -Recurse
+
+          $m = Get-Content packaging/AppxManifest.xml -Raw -Encoding UTF8
+          $m = $m.Replace('__IDENTITY_NAME__', $env:IDENTITY_NAME)
+          $m = $m.Replace('__PUBLISHER_DISPLAY_NAME__', $env:PUBLISHER_DISPLAY_NAME)
+          $m = $m.Replace('__PUBLISHER__', $env:PUBLISHER)
+          $m = $m.Replace('__VERSION__', $env:APP_VERSION)
+          [System.IO.File]::WriteAllText("$PWD/$pkg/AppxManifest.xml", $m, (New-Object System.Text.UTF8Encoding $false))
+
+          $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          & $makeappx.FullName pack /d $pkg /p out/Sawab.msix /o
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Upload Sawab.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sawab-exe
+          path: |
+            out/app/Sawab.exe
+            out/app/Sawab.exe.config
+
+      - name: Upload Sawab.msix
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sawab-msix
+          path: out/Sawab.msix
