@@ -17,6 +17,8 @@ namespace Sawab
         public const ushort VK_SHIFT = 0x10;
         public const ushort VK_CONTROL = 0x11;
         public const ushort VK_MENU = 0x12;
+        public const ushort VK_BACK = 0x08;
+        public const ushort VK_RETURN = 0x0D;
         public const ushort VK_SPACE = 0x20;
         public const ushort VK_HOME = 0x24;
         public const ushort VK_LWIN = 0x5B;

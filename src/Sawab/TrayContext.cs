@@ -8,8 +8,21 @@ namespace Sawab
 {
     internal sealed class TrayContext : ApplicationContext
     {
-        private const string HotkeyLabel = "Ctrl + Alt + Space";
-        private const ushort HotkeyVk = Native.VK_SPACE;
+        // Ready-made shortcuts. All use Ctrl + Alt with a key that types no character on any
+        // keyboard layout, so they never clash with AltGr symbols (e.g. @ on German keyboards).
+        internal static readonly (string Label, ushort Vk)[] Shortcuts =
+        {
+            ("Ctrl + Alt + Space", Native.VK_SPACE),
+            ("Ctrl + Alt + Enter", Native.VK_RETURN),
+            ("Ctrl + Alt + Backspace", Native.VK_BACK),
+        };
+
+        private int _current;
+        private string HotkeyLabel => Shortcuts[_current].Label;
+        private ushort HotkeyVk => Shortcuts[_current].Vk;
+        private readonly ToolStripMenuItem _titleItem;
+        private readonly ToolStripMenuItem _shortcutMenu;
+        private readonly ContextMenuStrip _menu;
 
         private readonly NotifyIcon _tray;
         private readonly HotkeyWindow _hotkey;
@@ -18,13 +31,28 @@ namespace Sawab
         private readonly ToolStripMenuItem _startupItem;
         private bool _busy;
 
-        public TrayContext()
+        public TrayContext(bool showMenuForTest = false)
         {
             _packaged = Native.IsPackaged();
+            _current = Settings.ShortcutIndex;
+            if (_current < 0 || _current >= Shortcuts.Length) _current = 0;
 
             var menu = new ContextMenuStrip { RightToLeft = RightToLeft.Yes };
-            menu.Items.Add(new ToolStripMenuItem("صواب سواب — " + HotkeyLabel) { Enabled = false });
+            _menu = menu;
+            _titleItem = new ToolStripMenuItem() { Enabled = false };
+            menu.Items.Add(_titleItem);
             menu.Items.Add(new ToolStripSeparator());
+
+            _shortcutMenu = new ToolStripMenuItem("الاختصار") { RightToLeft = RightToLeft.Yes };
+            for (int i = 0; i < Shortcuts.Length; i++)
+            {
+                int index = i;
+                string text = Shortcuts[i].Label + (i == 0 ? "  (الافتراضي)" : "");
+                var item = new ToolStripMenuItem(text) { Checked = i == _current };
+                item.Click += (s, e) => ChangeShortcut(index);
+                _shortcutMenu.DropDownItems.Add(item);
+            }
+            menu.Items.Add(_shortcutMenu);
 
             _autoSwitchItem = new ToolStripMenuItem("تبديل لغة لوحة المفاتيح تلقائيًا بعد التحويل")
             {
@@ -55,20 +83,21 @@ namespace Sawab
             _tray = new NotifyIcon
             {
                 Icon = LoadIcon(),
-                Text = "صواب سواب — " + HotkeyLabel,
                 ContextMenuStrip = menu,
                 Visible = true
             };
             _tray.DoubleClick += (s, e) => ShowHelp();
 
-            _hotkey = new HotkeyWindow(Native.MOD_CONTROL | Native.MOD_ALT, HotkeyVk);
+            _hotkey = new HotkeyWindow();
             _hotkey.Pressed += OnHotkey;
+            _hotkey.Register(Native.MOD_CONTROL | Native.MOD_ALT, HotkeyVk);
+            UpdateLabels();
+
+            if (showMenuForTest) ShowMenuForTest();
 
             if (!_hotkey.Registered)
             {
-                _tray.ShowBalloonTip(8000, "تعذّر تفعيل الاختصار",
-                    "الاختصار " + HotkeyLabel + " مستخدم من برنامج آخر. أغلق ذلك البرنامج ثم أعد تشغيل صواب سواب.",
-                    ToolTipIcon.Warning);
+                ShowInUseWarning(HotkeyLabel);
             }
             else if (Settings.IsFirstRun)
             {
@@ -78,6 +107,57 @@ namespace Sawab
                     "حدّد نصًّا كُتب بلغة غير مقصودة، ثم اضغط " + HotkeyLabel + ".",
                     ToolTipIcon.Info);
                 Settings.IsFirstRun = false;
+            }
+        }
+
+        private void ShowMenuForTest()
+        {
+            var t = new Timer { Interval = 1500 };
+            t.Tick += (s, e) =>
+            {
+                t.Stop();
+                Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+                _menu.Show(new Point(wa.Right - 40, wa.Bottom - 10), ToolStripDropDownDirection.AboveLeft);
+                _shortcutMenu.ShowDropDown();
+            };
+            t.Start();
+        }
+
+        private void UpdateLabels()
+        {
+            _titleItem.Text = "صواب سواب — " + HotkeyLabel;
+            _tray.Text = "صواب سواب — " + HotkeyLabel;
+            for (int i = 0; i < _shortcutMenu.DropDownItems.Count; i++)
+                ((ToolStripMenuItem)_shortcutMenu.DropDownItems[i]).Checked = i == _current;
+        }
+
+        private void ShowInUseWarning(string label)
+        {
+            _tray.ShowBalloonTip(10000, "الاختصار مستخدم",
+                "الاختصار " + label + " يستخدمه برنامج آخر. انقر بزر الفأرة الأيمن على أيقونة صواب سواب، ثم «الاختصار»، واختر غيره.",
+                ToolTipIcon.Warning);
+        }
+
+        private void ChangeShortcut(int index)
+        {
+            if (index == _current && _hotkey.Registered) { UpdateLabels(); return; }
+
+            int previous = _current;
+            _hotkey.Unregister();
+            if (_hotkey.Register(Native.MOD_CONTROL | Native.MOD_ALT, Shortcuts[index].Vk))
+            {
+                _current = index;
+                Settings.ShortcutIndex = index;
+                UpdateLabels();
+                _tray.ShowBalloonTip(5000, "تم تغيير الاختصار",
+                    "الاختصار الجديد: " + HotkeyLabel + ".", ToolTipIcon.Info);
+            }
+            else
+            {
+                // Keep the previous shortcut working if the new one is taken.
+                _hotkey.Register(Native.MOD_CONTROL | Native.MOD_ALT, Shortcuts[previous].Vk);
+                UpdateLabels();
+                ShowInUseWarning(Shortcuts[index].Label);
             }
         }
 
@@ -112,14 +192,15 @@ namespace Sawab
             try { Process.Start("ms-settings:startupapps"); } catch { }
         }
 
-        private static void ShowHelp()
+        private void ShowHelp()
         {
             Show("طريقة الاستخدام",
                 "١. حدّد النص الذي كُتب بلغة غير مقصودة.\n" +
                 "٢. اضغط " + HotkeyLabel + ".\n\n" +
                 "يُستبدل النص بلغته الصحيحة، وتتبدّل لغة لوحة المفاتيح تلقائيًا.\n" +
                 "إن لم تحدّد نصًّا، يُحوَّل السطر من بدايته حتى موضع المؤشر.\n\n" +
-                "يعمل صواب سواب في الاتجاهين: من الإنجليزية إلى العربية، ومن العربية إلى الإنجليزية.");
+                "يعمل صواب سواب في الاتجاهين: من الإنجليزية إلى العربية، ومن العربية إلى الإنجليزية.\n\n" +
+                "لتغيير الاختصار: انقر بزر الفأرة الأيمن على أيقونة صواب سواب، ثم «الاختصار».");
         }
 
         private static void ShowAbout()
@@ -149,12 +230,24 @@ namespace Sawab
     {
         private const int HotkeyId = 0x5A5A;
         public event Action Pressed;
-        public bool Registered { get; }
+        public bool Registered { get; private set; }
 
-        public HotkeyWindow(uint modifiers, uint vk)
+        public HotkeyWindow()
         {
             CreateHandle(new CreateParams { Parent = new IntPtr(-3) }); // message-only window
+        }
+
+        public bool Register(uint modifiers, uint vk)
+        {
+            Unregister();
             Registered = Native.RegisterHotKey(Handle, HotkeyId, modifiers | Native.MOD_NOREPEAT, vk);
+            return Registered;
+        }
+
+        public void Unregister()
+        {
+            if (Registered) Native.UnregisterHotKey(Handle, HotkeyId);
+            Registered = false;
         }
 
         protected override void WndProc(ref Message m)
@@ -169,7 +262,7 @@ namespace Sawab
 
         public void Dispose()
         {
-            if (Registered) Native.UnregisterHotKey(Handle, HotkeyId);
+            Unregister();
             DestroyHandle();
         }
     }
@@ -182,6 +275,12 @@ namespace Sawab
         {
             get => Get("AutoSwitchLayout", 1) == 1;
             set => Set("AutoSwitchLayout", value ? 1 : 0);
+        }
+
+        public static int ShortcutIndex
+        {
+            get => Get("ShortcutIndex", 0);
+            set => Set("ShortcutIndex", value);
         }
 
         public static bool IsFirstRun
