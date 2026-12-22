@@ -33,7 +33,8 @@ function Hotkey([byte]$vk = 0x20) {
     Key $vk $true; Key 0x12 $true; Key 0x11 $true
 }
 function Set-Shortcut([int]$i) {
-    New-Item -Path HKCU:\Software\Sawab -Force | Out-Null
+    # Note: New-Item -Force would wipe the existing key (and the app's other settings).
+    if (-not (Test-Path HKCU:\Software\Sawab)) { New-Item -Path HKCU:\Software\Sawab | Out-Null }
     Set-ItemProperty -Path HKCU:\Software\Sawab -Name ShortcutIndex -Value $i -Type DWord
 }
 function Restart-App([string[]]$extra = @()) {
