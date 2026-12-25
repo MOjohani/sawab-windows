@@ -1,0 +1,44 @@
+﻿[
+    {
+        "case":  "01-en-to-ar",
+        "input":  "hgsghl ugd;l",
+        "got":  "السلام عليكم",
+        "expected":  "السلام عليكم",
+        "pass":  true
+    },
+    {
+        "case":  "02-ar-to-en",
+        "input":  "اثممخ صخقمي",
+        "got":  "hello world",
+        "expected":  "hello world",
+        "pass":  true
+    },
+    {
+        "case":  "03-no-selection",
+        "input":  "lvpfh",
+        "got":  "مرحبا",
+        "expected":  "مرحبا",
+        "pass":  true
+    },
+    {
+        "case":  "04-shift-letters",
+        "input":  "Hkh hgl\u0027gf",
+        "got":  "أنا المطلب",
+        "expected":  "أنا المطلب",
+        "pass":  true
+    },
+    {
+        "case":  "05-shortcut-enter",
+        "input":  "hgsghl ugd;l",
+        "got":  "السلام عليكم",
+        "expected":  "السلام عليكم",
+        "pass":  true
+    },
+    {
+        "case":  "06-shortcut-backspace",
+        "input":  "اثممخ صخقمي",
+        "got":  "hello world",
+        "expected":  "hello world",
+        "pass":  true
+    }
+]
